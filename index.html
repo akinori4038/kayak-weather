@@ -3,15 +3,12 @@
 
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>海洋 + 天気データ（現在地対応・スマホ最適化・ダークモード）</title>
-
+  <title>海洋 + 天気データ表示</title>
   <style>
     body {
       font-family: system-ui, sans-serif;
       margin: 20px;
       background: #f5f5f5;
-      color: #000;
     }
 
     h1 {
@@ -57,13 +54,13 @@
       overflow: auto;
       border: 1px solid #ccc;
       background: #fff;
-      -webkit-overflow-scrolling: touch;
     }
 
     .highlight {
       background: #fff7cc;
     }
 
+    /* ★ 強風色付け */
     .wind-strong {
       background: #ffe0b3 !important;
     }
@@ -73,14 +70,14 @@
     }
 
     #reload-btn {
-      padding: 8px 14px;
-      font-size: 1rem;
+      padding: 6px 14px;
+      font-size: 0.9rem;
       margin-right: 10px;
       cursor: pointer;
       background: #0078d4;
       color: white;
       border: none;
-      border-radius: 6px;
+      border-radius: 4px;
     }
 
     #reload-btn:hover {
@@ -101,136 +98,51 @@
       font-size: 0.9rem;
       color: #333;
     }
-
-    @media (max-width: 600px) {
-      body {
-        margin: 10px;
-        font-size: 14px;
-      }
-
-      h1 {
-        font-size: 1.2rem;
-      }
-
-      table th,
-      table td {
-        padding: 3px 4px;
-        font-size: 12px;
-      }
-
-      #reload-btn {
-        width: 100%;
-        margin-bottom: 10px;
-        font-size: 1rem;
-      }
-
-      #updated-time {
-        display: block;
-        margin-bottom: 10px;
-      }
-
-      .table-wrapper {
-        max-height: 65vh;
-      }
-    }
-
-    @media (prefers-color-scheme: dark) {
-      body {
-        background: #111;
-        color: #eee;
-      }
-
-      table {
-        background: #222;
-        color: #eee;
-      }
-
-      th {
-        background: #333;
-        color: #eee;
-      }
-
-      td {
-        border-color: #444;
-      }
-
-      .table-wrapper {
-        background: #222;
-        border-color: #444;
-      }
-
-      .highlight {
-        background: #333 !important;
-      }
-
-      #reload-btn {
-        background: #3399ff;
-      }
-
-      #reload-btn:hover {
-        background: #1a7fd1;
-      }
-    }
   </style>
 </head>
 
 <body>
-  <h1>海洋 + 天気データ（現在地）</h1>
-  <div class="info">スマホの位置情報で現在地の海況と天気を取得します。</div>
+  <h1>海洋 + 天気データ（横浜近海）</h1>
+  <div class="info">Marine API と Forecast API を統合して表示します。</div>
 
-  <button id="reload-btn" onclick="requestLocation()">更新（現在地）</button>
+  <button id="reload-btn" onclick="loadAll()">更新</button>
   <span id="updated-time">最終更新：--/-- --:--:--</span>
 
-  <div id="status" class="loading">位置情報を取得しています...</div>
+  <div id="status" class="loading">データ取得中...</div>
   <div class="table-wrapper" id="table-container"></div>
 
   <script>
-    let marineURL = "";
-    let weatherURL = "";
+    /* Marine API */
+    const marineURL =
+      "https://marine-api.open-meteo.com/v1/marine" +
+      "?latitude=35.17&longitude=139.592&timezone=Asia%2FTokyo" +
+      "&forecast_days=3&wind_speed_unit=ms" +
+      "&hourly=" +
+      [
+        "wave_height", "wave_direction", "wave_period",
+        "wind_wave_height", "wind_wave_direction", "wind_wave_period",
+        "swell_wave_height", "swell_wave_direction", "swell_wave_period",
+        "sea_level_height_msl", "sea_surface_temperature",
+        "ocean_current_direction"
+      ].join(",");
 
-    function buildUrls(lat, lon) {
-      marineURL =
-        "https://api.open-meteo.com/v1/marine" +
-        `?latitude=${lat}&longitude=${lon}&timezone=Asia%2FTokyo` +
-        "&forecast_days=3&wind_speed_unit=ms" +
-        "&hourly=" +
-        [
-          "wave_height", "wave_direction", "wave_period",
-          "wind_wave_height", "wind_wave_direction", "wind_wave_period",
-          "swell_wave_height", "swell_wave_direction", "swell_wave_period",
-          "sea_level_height_msl", "sea_surface_temperature",
-          "ocean_current_direction"
-        ].join(",");
+    /* Forecast API（風速を m/s に統一） */
+    const weatherURL =
+      "https://api.open-meteo.com/v1/forecast" +
+      "?latitude=35.17&longitude=139.592&timezone=Asia%2FTokyo" +
+      "&forecast_days=3" +
+      "&wind_speed_unit=ms" +
+      "&hourly=weathercode,temperature_2m,windspeed_10m,winddirection_10m";
 
-      weatherURL =
-        "https://api.open-meteo.com/v1/forecast" +
-        `?latitude=${lat}&longitude=${lon}&timezone=Asia%2FTokyo` +
-        "&forecast_days=3" +
-        "&wind_speed_unit=ms" +
-        "&hourly=weathercode,temperature_2m,windspeed_10m,winddirection_10m";
-    }
+    const statusEl = document.getElementById("status");
+    const tableContainer = document.getElementById("table-container");
+    const updatedTimeEl = document.getElementById("updated-time");
 
     function formatDate(d) {
       const pad = (n) => String(n).padStart(2, "0");
       return (
         d.getFullYear() + "/" + pad(d.getMonth() + 1) + "/" + pad(d.getDate()) +
         " " + pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds())
-      );
-    }
-
-    function requestLocation() {
-      statusEl.textContent = "位置情報を取得しています...";
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const lat = pos.coords.latitude;
-          const lon = pos.coords.longitude;
-          buildUrls(lat, lon);
-          loadAll();
-        },
-        (err) => {
-          statusEl.textContent = "位置情報が取得できませんでした: " + err.message;
-          statusEl.classList.add("error");
-        }
       );
     }
 
@@ -261,6 +173,7 @@
       }
     }
 
+    /* 天気アイコン */
     function weatherIcon(code) {
       const map = {
         0: "☀️", 1: "🌤️", 2: "⛅", 3: "☁️",
@@ -271,8 +184,12 @@
       return map[code] || "❓";
     }
 
-    function toDownwind(deg) { return (deg + 180) % 360; }
+    /* ★ 風下方向の角度に変換 */
+    function toDownwind(deg) {
+      return (deg + 180) % 360;
+    }
 
+    /* ★ 角度 → 矢印 */
     function arrowFromDeg(deg) {
       if (deg >= 337.5 || deg < 22.5) return "↑";
       if (deg < 67.5) return "↗";
@@ -284,6 +201,7 @@
       return "↖";
     }
 
+    /* ★ Marine の方向も矢印化 */
     function arrowWithDeg(deg) {
       const d = toDownwind(deg);
       return arrowFromDeg(d) + " " + d + "°";
@@ -303,13 +221,18 @@
 
       const columns = [
         { key: "time", label: "時刻" },
+
+        // 天気データ
         { key: "icon", label: "天気" },
         { key: "temperature_2m", label: "気温 (°C)" },
         { key: "windspeed_10m", label: "風速 (m/s)" },
         { key: "winddirection_arrow", label: "風向" },
+
+        // Marine データ（矢印化）
         { key: "wave_direction_arrow", label: "波向" },
         { key: "wind_wave_direction_arrow", label: "風波向" },
         { key: "swell_wave_direction_arrow", label: "うねり向" },
+
         { key: "wave_height", label: "波高 (m)" },
         { key: "wave_period", label: "波周期 (s)" },
         { key: "wind_wave_height", label: "風波高 (m)" },
@@ -336,21 +259,28 @@
           let value = "";
 
           if (col.key === "time") value = timeStr;
+
           else if (col.key === "icon") value = weatherIcon(h2.weathercode[i]);
+
           else if (col.key === "winddirection_arrow") {
             const deg = h2.winddirection_10m[i];
             const d = toDownwind(deg);
             value = arrowFromDeg(d) + " " + d + "°";
           }
+
           else if (col.key === "wave_direction_arrow")
             value = arrowWithDeg(h1.wave_direction[i]);
+
           else if (col.key === "wind_wave_direction_arrow")
             value = arrowWithDeg(h1.wind_wave_direction[i]);
+
           else if (col.key === "swell_wave_direction_arrow")
             value = arrowWithDeg(h1.swell_wave_direction[i]);
+
           else if (h2[col.key]) value = h2[col.key][i];
           else if (h1[col.key]) value = h1[col.key][i];
 
+          /* ★ 強風色付け */
           let cellClass = "";
           if (col.key === "windspeed_10m") {
             const ws = h2.windspeed_10m[i];
@@ -368,10 +298,7 @@
       tableContainer.innerHTML = html;
     }
 
-    const statusEl = document.getElementById("status");
-    const updatedTimeEl = document.getElementById("updated-time");
-    const tableContainer = document.getElementById("table-container");  <!-- ★ 修正ポイント -->
-    requestLocation();
+    loadAll();
   </script>
 </body>
 

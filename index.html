@@ -190,7 +190,7 @@
 
     function buildUrls(lat, lon) {
       marineURL =
-        "https://api.open-meteo.com/v1/marine" +   // ← 修正済み
+        "https://api.open-meteo.com/v1/marine" +
         `?latitude=${lat}&longitude=${lon}&timezone=Asia%2FTokyo` +
         "&forecast_days=3&wind_speed_unit=ms" +
         "&hourly=" +
@@ -370,6 +370,7 @@
 
     const statusEl = document.getElementById("status");
     const updatedTimeEl = document.getElementById("updated-time");
+    const tableContainer = document.getElementById("table-container");  <!-- ★ 修正ポイント -->
     requestLocation();
   </script>
 </body>
